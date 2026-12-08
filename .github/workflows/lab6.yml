@@ -58,6 +58,27 @@ jobs:
           docker logs lab6-test > test-container.log 2>&1
           docker rm -f lab6-test
           docker run -d --name lab6-stage -p 127.0.0.1:8080:8080 lab6:candidate
+
+          # Wait for the staging container before running its smoke test.
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then
+              ready=true
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' lab6-stage 2>/dev/null)" != "true" ]; then
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$ready" != "true" ]; then
+            echo "FAIL: staging container did not become HTTP-ready"
+            docker logs lab6-stage || true
+            docker inspect lab6-stage --format 'State={{.State.Status}} ExitCode={{.State.ExitCode}}' || true
+            exit 1
+          fi
+          echo "PASS: staging HTTP readiness"
+
           docker inspect lab6-stage --format '{{.Image}}' > deployed-image-id.txt
           diff image-id.txt deployed-image-id.txt
           python3 test_probe.py > smoke-report.txt 2>&1
