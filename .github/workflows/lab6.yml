@@ -30,6 +30,27 @@ jobs:
         run: |
           set -o pipefail
           docker run -d --name lab6-test -p 127.0.0.1:8080:8080 lab6:candidate
+
+          # Wait until the container responds over the published HTTP port.
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then
+              ready=true
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' lab6-test 2>/dev/null)" != "true" ]; then
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$ready" != "true" ]; then
+            echo "FAIL: container did not become HTTP-ready"
+            docker logs lab6-test || true
+            docker inspect lab6-test --format 'State={{.State.Status}} ExitCode={{.State.ExitCode}}' || true
+            exit 1
+          fi
+          echo "PASS: container HTTP readiness"
+
           python3 test_probe.py 2>&1 | tee test-report.txt
       - name: Deploy same image to temporary staging
         shell: bash
